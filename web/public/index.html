@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Loading...</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        html, body { width: 100%; height: 100%; background: #143d6b; }
+        #map { width: 100%; height: 100%; }
+        .player-popup { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 13px; }
+        .player-popup b { color: #2d6cdf; }
+        .leaflet-control-attribution { display: none !important; }
+    </style>
+</head>
+<body>
+    <div id="map"></div>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+        (function() {
+            var basepath = getbasepath();
+            var map, playermarkers = {}, pollinterval = 2000;
+
+            var bounds = {
+                xmin: -4200, xmax: 4500,
+                ymin: -4300, ymax: 8000
+            };
+            var mapsize = 256;
+            var maxzoom = 5;
+            var tilesize = 256;
+
+            function getbasepath() {
+                var path = window.location.pathname.replace(/\/index\.html$/, '').replace(/\/$/, '');
+                return path;
+            }
+
+            function gametomap(x, y) {
+                var lx = (x - bounds.xmin) / (bounds.xmax - bounds.xmin);
+                var ly = (y - bounds.ymin) / (bounds.ymax - bounds.ymin);
+                var totalsize = mapsize * Math.pow(2, maxzoom);
+                var px = lx * totalsize;
+                var py = (1 - ly) * totalsize;
+                return map.unproject([px, py], maxzoom);
+            }
+
+            function initmap() {
+                var totalsize = mapsize * Math.pow(2, maxzoom);
+
+                map = L.map('map', {
+                    crs: L.CRS.Simple,
+                    minZoom: 0,
+                    maxZoom: maxzoom,
+                    zoomControl: true,
+                    attributionControl: false
+                });
+
+                var southWest = map.unproject([0, totalsize], maxzoom);
+                var northEast = map.unproject([totalsize, 0], maxzoom);
+                var mapbounds = L.latLngBounds(southWest, northEast);
+
+                L.tileLayer(basepath + '/light/{z}/{x}/{y}.jpg', {
+                    minZoom: 0,
+                    maxZoom: maxzoom,
+                    tileSize: tilesize,
+                    noWrap: true,
+                    continuousWorld: true,
+                    errorTileUrl: basepath + '/light/empty.jpg'
+                }).addTo(map);
+
+                map.fitBounds(mapbounds);
+                map.setMaxBounds(mapbounds.pad(0.25));
+            }
+
+            function createmarkericon() {
+                return L.divIcon({
+                    className: '',
+                    html: '<svg width="24" height="34" viewBox="0 0 24 34">' +
+                        '<path d="M12 0C5.4 0 0 5.4 0 12c0 9 12 22 12 22s12-13 12-22C24 5.4 18.6 0 12 0z" fill="#2d6cdf" stroke="#fff" stroke-width="2"/>' +
+                        '<circle cx="12" cy="11" r="5" fill="#fff"/>' +
+                        '</svg>',
+                    iconSize: [24, 34],
+                    iconAnchor: [12, 34],
+                    popupAnchor: [0, -34]
+                });
+            }
+
+            function updateplayers() {
+                fetch(basepath + '/players')
+                    .then(function(r) { return r.json(); })
+                    .then(function(players) {
+                        var activeid = {};
+                        players.forEach(function(p) {
+                            activeid[p.id] = true;
+                            var latlng = gametomap(p.x, p.y);
+                            if (playermarkers[p.id]) {
+                                playermarkers[p.id].setLatLng(latlng);
+                                playermarkers[p.id].setPopupContent(
+                                    '<div class="player-popup"><b>' + escapehtml(p.name) + '</b><br>ID: ' + p.id + '</div>'
+                                );
+                            } else {
+                                playermarkers[p.id] = L.marker(latlng, { icon: createmarkericon() })
+                                    .bindPopup('<div class="player-popup"><b>' + escapehtml(p.name) + '</b><br>ID: ' + p.id + '</div>')
+                                    .addTo(map);
+                            }
+                        });
+                        for (var id in playermarkers) {
+                            if (!activeid[id]) {
+                                map.removeLayer(playermarkers[id]);
+                                delete playermarkers[id];
+                            }
+                        }
+                    })
+                    .catch(function() {});
+            }
+
+            function loadconfig() {
+                fetch(basepath + '/config')
+                    .then(function(r) { return r.json(); })
+                    .then(function(cfg) {
+                        if (cfg.pageTitle) document.title = cfg.pageTitle;
+                    })
+                    .catch(function() {});
+            }
+
+            function escapehtml(str) {
+                var div = document.createElement('div');
+                div.textContent = str;
+                return div.innerHTML;
+            }
+
+            initmap();
+            loadconfig();
+            updateplayers();
+            setInterval(updateplayers, pollinterval);
+        })();
+    </script>
+</body>
+</html>
